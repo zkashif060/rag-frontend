@@ -1,4 +1,4 @@
-import { Component } from '@angular/core';
+import { Component, HostListener } from '@angular/core';
 import { RagService } from '../../../rag.service';
 import { FormsModule } from '@angular/forms';
 import { CommonModule } from '@angular/common';
@@ -18,18 +18,63 @@ export class Rag {
   loading = false;
   ingestResult: any = null;
   selectedModel: string = 'rag'; // default
-  uploading: boolean = false;
+  uploading = false;
+  isDragging = false; // for drag & drop styling
 
   constructor(private rag: RagService) {}
 
   /**
-   * Handle file selection (multiple allowed)
+   * Handle file selection (multiple allowed via input)
    */
   onFilesSelected(event: Event) {
     const input = event.target as HTMLInputElement;
     if (input.files) {
-      this.selectedFiles = Array.from(input.files);
+      this.addFiles(Array.from(input.files));
     }
+  }
+
+  /**
+   * Drag over event (prevent browser from opening files)
+   */
+  @HostListener('dragover', ['$event'])
+  onDragOver(event: DragEvent) {
+    event.preventDefault();
+    event.stopPropagation();
+    this.isDragging = true;
+  }
+
+  /**
+   * Drag leave event
+   */
+  @HostListener('dragleave', ['$event'])
+  onDragLeave(event: DragEvent) {
+    event.preventDefault();
+    event.stopPropagation();
+    this.isDragging = false;
+  }
+
+  /**
+   * Handle drop event
+   */
+  @HostListener('drop', ['$event'])
+  onFilesDropped(event: DragEvent) {
+    event.preventDefault();
+    event.stopPropagation();
+    this.isDragging = false;
+
+    if (event.dataTransfer?.files) {
+      this.addFiles(Array.from(event.dataTransfer.files));
+    }
+  }
+
+  /**
+   * Add files to selection (merge without duplicates)
+   */
+  private addFiles(files: File[]) {
+    const newFiles = files.filter(
+      (f) => !this.selectedFiles.some((sf) => sf.name === f.name && sf.size === f.size)
+    );
+    this.selectedFiles = [...this.selectedFiles, ...newFiles];
   }
 
   /**
@@ -37,23 +82,27 @@ export class Rag {
    */
   upload() {
     if (!this.selectedFiles.length) {
-      alert('Please select at least one file.');
+      alert('Please select or drop at least one file.');
       return;
     }
 
-    const formData = new FormData(); // ✅ create FormData first
+    this.uploading = true;
+    const formData = new FormData();
 
     this.selectedFiles.forEach((file) => {
-      formData.append('files', file, file.name); // ✅ matches backend "files"
+      formData.append('files', file, file.name);
     });
+
     this.rag.uploadFile(formData).subscribe({
       next: (res) => {
         this.ingestResult = res;
-        console.log(`✅ Ingested ${res.ingested} chunks (mode: ${res.mode})`);
+        this.uploading = false;
+        console.log(`✅ Ingested ${res.ingested} docs (mode: ${res.mode})`);
       },
       error: (err) => {
         console.error(err);
         alert('❌ Upload error: ' + (err?.error?.error || err.message));
+        this.uploading = false;
       },
     });
   }
@@ -80,5 +129,12 @@ export class Rag {
         this.loading = false;
       },
     });
+  }
+
+  /**
+   * Remove a file from selection
+   */
+  removeFile(file: File) {
+    this.selectedFiles = this.selectedFiles.filter((f) => f !== file);
   }
 }
